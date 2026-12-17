@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Hour (UTC) of the daily ledger / wallets reconciliation; 0 = 03:00 in Madagascar.
     reconciliation_hour_utc: int = Field(default=0, ge=0, le=23)
 
+    # Chat (comma-separated lists)
+    chat_allowed_domains: str = ""  # links to these domains (and subdomains) pass
+    chat_banned_words: str = ""  # added to the built-in list, any case or accents
+
     # Security
     jwt_secret: SecretStr
     access_token_ttl_s: int = 15 * 60  # §8: JWT d'accès de 15 min
@@ -67,6 +71,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def chat_allowed_domain_list(self) -> list[str]:
+        return [d.strip() for d in self.chat_allowed_domains.split(",") if d.strip()]
+
+    @property
+    def chat_banned_word_list(self) -> list[str]:
+        return [w.strip() for w in self.chat_banned_words.split(",") if w.strip()]
 
     @model_validator(mode="after")
     def _check_secrets(self) -> "Settings":

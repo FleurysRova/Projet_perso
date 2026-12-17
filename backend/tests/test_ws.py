@@ -2,72 +2,22 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-import uvicorn
 from httpx import AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocketState
-from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed
+from websockets.asyncio.client import connect
 
 from app.main import app
 from app.models import User
 from app.realtime.manager import CLOSE_SLOW_CONSUMER, SEND_QUEUE_SIZE, ConnectionManager
 from tests.fakes import FakeSms
 from tests.test_auth import register
-
-# --- Live server ---------------------------------------------------------------------
-
-
-@pytest.fixture
-async def live(api: AsyncClient, redis: Redis) -> AsyncIterator[str]:
-    """A real Uvicorn server on a free port, sharing the test DB and Redis of ``api``."""
-    manager = ConnectionManager(redis)
-    await manager.start()
-    app.state.ws_manager = manager
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="warning")
-    )
-    task = asyncio.create_task(server.serve())
-    while not server.started:
-        await asyncio.sleep(0.01)
-    port = server.servers[0].sockets[0].getsockname()[1]
-    try:
-        yield f"ws://127.0.0.1:{port}"
-    finally:
-        await manager.stop()
-        server.should_exit = True
-        await task
-
-
-async def login_ticket(api: AsyncClient, sms: FakeSms, username: str, phone: str) -> str:
-    tokens = await register(api, sms, username=username, phone=phone)
-    resp = await api.post(
-        "/api/ws/ticket", headers={"Authorization": f"Bearer {tokens['access_token']}"}
-    )
-    assert resp.status_code == 200
-    assert resp.json()["expires_in"] == 30
-    return str(resp.json()["ticket"])
-
-
-async def recv(ws: ClientConnection) -> dict[str, Any]:
-    async with asyncio.timeout(3):
-        result: dict[str, Any] = json.loads(await ws.recv())
-        return result
-
-
-async def close_code(url: str) -> int | None:
-    async with connect(url) as ws:
-        with pytest.raises(ConnectionClosed) as info:
-            async with asyncio.timeout(3):
-                await ws.recv()
-    return info.value.rcvd.code if info.value.rcvd else None
-
+from tests.wsutil import close_code, login_ticket, recv
 
 # --- Tickets -------------------------------------------------------------------------
 

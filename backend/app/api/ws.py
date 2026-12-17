@@ -8,16 +8,20 @@ Client -> server messages (JSON):
     {"type": "ping"}
     {"type": "subscribe", "channel": "chat:global"}
     {"type": "unsubscribe", "channel": "chat:global"}
+    {"type": "chat", "channel": "chat:global", "content": "Salama!"}
 Server -> client:
     {"type": "hello", "user_id": 12}
     {"type": "pong"} | {"type": "subscribed", "channel": ...} | {"type": "unsubscribed", ...}
+    {"type": "chat_ack", "id": 42}
     {"type": "event", "channel": ..., "data": {...}}
-    {"type": "error", "code": ...}
+    {"type": "error", "code": ...}  (+ "retry_after_ms" when rate limited,
+                                     "until" when muted)
 """
 
 import json
 import logging
 import secrets
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -26,6 +30,8 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import CurrentUser, RedisDep
+from app.chat import service as chat
+from app.chat.filters import ChatRejectedError
 from app.models import User
 from app.realtime.channels import can_subscribe
 from app.realtime.manager import Connection, ConnectionManager
@@ -82,7 +88,7 @@ async def websocket_endpoint(websocket: WebSocket, ticket: str = "") -> None:
     try:
         while not conn.closed.is_set():
             raw = await websocket.receive_text()
-            await _handle(manager, conn, raw)
+            await _handle(manager, sessions, redis, conn, raw)
     except WebSocketDisconnect:
         pass
     except Exception:
@@ -91,7 +97,13 @@ async def websocket_endpoint(websocket: WebSocket, ticket: str = "") -> None:
         await manager.disconnect(conn)
 
 
-async def _handle(manager: ConnectionManager, conn: Connection, raw: str) -> None:
+async def _handle(
+    manager: ConnectionManager,
+    sessions: async_sessionmaker[AsyncSession],
+    redis: "Redis",
+    conn: Connection,
+    raw: str,
+) -> None:
     def reply(payload: dict[str, Any]) -> None:
         conn.send(json.dumps(payload))
 
@@ -117,5 +129,35 @@ async def _handle(manager: ConnectionManager, conn: Connection, raw: str) -> Non
         else:
             await manager.unsubscribe(conn, channel)
             reply({"type": "unsubscribed", "channel": channel})
+    elif kind == "chat":
+        await _post_chat(manager, sessions, redis, conn, message, reply)
     else:
         reply({"type": "error", "code": "unknown_type"})
+
+
+async def _post_chat(
+    manager: ConnectionManager,
+    sessions: async_sessionmaker[AsyncSession],
+    redis: "Redis",
+    conn: Connection,
+    message: dict[str, Any],
+    reply: Callable[[dict[str, Any]], None],
+) -> None:
+    channel = message.get("channel")
+    try:
+        posted = await chat.post(
+            sessions,
+            redis,
+            manager,
+            conn.user_id,
+            channel if isinstance(channel, str) else "",
+            message.get("content"),
+        )
+    except chat.ChatRateLimitedError as exc:
+        reply({"type": "error", "code": exc.code, "retry_after_ms": exc.retry_after_ms})
+    except chat.ChatMutedError as exc:
+        reply({"type": "error", "code": exc.code, "until": exc.until.isoformat()})
+    except ChatRejectedError as exc:
+        reply({"type": "error", "code": exc.code})
+    else:
+        reply({"type": "chat_ack", "id": posted.id})

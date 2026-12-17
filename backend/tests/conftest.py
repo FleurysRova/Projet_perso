@@ -23,12 +23,14 @@ os.environ.setdefault("POSTGRES_PASSWORD", "test-password")
 os.environ.setdefault("REDIS_PASSWORD", "test-password")
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters")
 
+import uvicorn
 from redis.asyncio import Redis
 
 from app.auth import otp
 from app.core.config import get_settings
 from app.core.redis import create_redis
 from app.main import app
+from app.realtime.manager import ConnectionManager
 from tests.fakes import FakeSms
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -119,6 +121,7 @@ async def _reset_data(engine: AsyncEngine) -> None:
         await conn.execute(text("DELETE FROM payment_requests"))
         await conn.execute(text("DELETE FROM reconciliation_runs"))
         await conn.execute(text("DELETE FROM refresh_tokens"))
+        await conn.execute(text("DELETE FROM chat_messages"))
         await conn.execute(
             text(
                 "DELETE FROM wallets WHERE user_id IN (SELECT id FROM users WHERE role <> 'system')"
@@ -175,3 +178,24 @@ def sms(monkeypatch: pytest.MonkeyPatch) -> FakeSms:
     fake = FakeSms()
     monkeypatch.setattr(otp, "sms_sender", lambda settings: fake)
     return fake
+
+
+@pytest.fixture
+async def live(api: AsyncClient, redis: Redis) -> AsyncIterator[str]:
+    """A real Uvicorn server on a free port, sharing the test DB and Redis of ``api``."""
+    manager = ConnectionManager(redis)
+    await manager.start()
+    app.state.ws_manager = manager
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="warning")
+    )
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"ws://127.0.0.1:{port}"
+    finally:
+        await manager.stop()
+        server.should_exit = True
+        await task

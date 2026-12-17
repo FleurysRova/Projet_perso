@@ -1,6 +1,7 @@
 """All ORM models; importing this package registers every table on Base.metadata."""
 
 from app.db.base import Base
+from app.models.chat import ChatMessage
 from app.models.enums import (
     KycLevel,
     LedgerAccount,
@@ -21,6 +22,7 @@ __all__ = [
     "CURRENCY",
     "PLATFORM_USERNAME",
     "Base",
+    "ChatMessage",
     "GameConfig",
     "KycLevel",
     "LedgerAccount",

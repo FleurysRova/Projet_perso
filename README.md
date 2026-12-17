@@ -96,12 +96,31 @@ Ce mode est refusé en production : il faudra brancher un vrai fournisseur SMS a
 
 1. `POST /api/ws/ticket` (authentifié) renvoie un ticket à usage unique, valable 30 s.
 2. Le client ouvre `wss://…/ws/connect?ticket=<ticket>`. Le JWT ne passe jamais dans une URL.
-3. Messages client : `{"type":"ping"}`, `{"type":"subscribe","channel":"chat:global"}`, `{"type":"unsubscribe",…}`.
-   Messages serveur : `hello`, `pong`, `subscribed`, `event` (`channel` + `data`), `error` (`code`).
+3. Messages client : `{"type":"ping"}`, `{"type":"subscribe","channel":"chat:global"}`, `{"type":"unsubscribe",…}`,
+   `{"type":"chat","channel":"chat:global","content":"Salama"}`.
+   Messages serveur : `hello`, `pong`, `subscribed`, `chat_ack` (`id`), `event` (`channel` + `data`), `error` (`code`).
 
 Chaque worker de l'API garde ses propres connexions ; un message publié passe par Redis Pub/Sub et chaque worker
 le remet à ses abonnés locaux. Chaque connexion a sa propre file d'envoi : un client trop lent est déconnecté
 (code 4008) sans ralentir les autres. Codes de fermeture : 4401 ticket invalide, 4403 compte banni.
+
+### Chats
+
+Canaux : `chat:global` et `chat:game:<code>` (`tsabo_sivy`, `poker`, `rami`, `echecs`, `ludo`, `domino`,
+`course_gravite`, `loto`). Tout compte peut lire ; écrire dans le Chat Global demande le niveau KYC N1.
+
+- 1 message par 1,5 s et par utilisateur (Redis, partagé par tous les workers), 300 caractères au plus ;
+- liens refusés, sauf vers `CHAT_ALLOWED_DOMAINS` ; numéros de téléphone masqués ;
+  mots interdits remplacés par des `*` (liste de base + `CHAT_BANNED_WORDS`, sans tenir compte des majuscules,
+  accents, lettres répétées ni chiffres à la place des lettres) ;
+- un compte muet (`muted_until`) ou banni ne peut pas écrire.
+
+Codes d'erreur : `rate_limited` (+ `retry_after_ms`), `muted` (+ `until`), `kyc_required`, `message_too_long`,
+`empty_message`, `link_not_allowed`, `forbidden_channel`, `account_banned`.
+
+Les messages sont enregistrés dans `chat_messages` ; les 50 derniers de chaque canal sont gardés dans Redis.
+`GET /api/chat/history?channel=chat:global` les renvoie, du plus ancien au plus récent ; si Redis a perdu la liste,
+elle est reconstruite depuis PostgreSQL.
 
 ## Production
 
