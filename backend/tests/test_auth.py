@@ -15,28 +15,11 @@ from app.core.config import get_settings
 from app.core.phone import InvalidPhoneError, normalize_phone
 from app.core.security import create_access_token
 from app.models import KycLevel, User, Wallet
+from tests.fakes import FakeSms
 
 PHONE = "034 12 345 67"
 E164 = "+261341234567"
 ADULT = (date.today() - timedelta(days=365 * 25)).isoformat()
-
-
-class FakeSms:
-    def __init__(self) -> None:
-        self.sent: list[tuple[str, str]] = []
-
-    async def send(self, phone: str, message: str) -> None:
-        self.sent.append((phone, message))
-
-    def last_code(self) -> str:
-        return self.sent[-1][1].split("code est ")[1][:6]
-
-
-@pytest.fixture
-def sms(monkeypatch: pytest.MonkeyPatch) -> FakeSms:
-    fake = FakeSms()
-    monkeypatch.setattr(otp, "sms_sender", lambda settings: fake)
-    return fake
 
 
 async def request_code(api: AsyncClient, phone: str = PHONE) -> int:

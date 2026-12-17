@@ -25,9 +25,11 @@ os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters"
 
 from redis.asyncio import Redis
 
+from app.auth import otp
 from app.core.config import get_settings
 from app.core.redis import create_redis
 from app.main import app
+from tests.fakes import FakeSms
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -165,3 +167,11 @@ async def api(engine: AsyncEngine, redis: Redis) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def sms(monkeypatch: pytest.MonkeyPatch) -> FakeSms:
+    """Every SMS sent by the app lands here instead of the console sender."""
+    fake = FakeSms()
+    monkeypatch.setattr(otp, "sms_sender", lambda settings: fake)
+    return fake

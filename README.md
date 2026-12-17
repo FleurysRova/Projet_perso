@@ -92,6 +92,17 @@ Les erreurs renvoient un code stable dans `detail` (`invalid_code`, `underage`, 
 En dev (`SMS_PROVIDER=console`), le SMS est écrit dans les logs de l'api : `docker compose logs api | grep "votre code"`.
 Ce mode est refusé en production : il faudra brancher un vrai fournisseur SMS avant le lancement.
 
+## Temps réel (WebSocket)
+
+1. `POST /api/ws/ticket` (authentifié) renvoie un ticket à usage unique, valable 30 s.
+2. Le client ouvre `wss://…/ws/connect?ticket=<ticket>`. Le JWT ne passe jamais dans une URL.
+3. Messages client : `{"type":"ping"}`, `{"type":"subscribe","channel":"chat:global"}`, `{"type":"unsubscribe",…}`.
+   Messages serveur : `hello`, `pong`, `subscribed`, `event` (`channel` + `data`), `error` (`code`).
+
+Chaque worker de l'API garde ses propres connexions ; un message publié passe par Redis Pub/Sub et chaque worker
+le remet à ses abonnés locaux. Chaque connexion a sa propre file d'envoi : un client trop lent est déconnecté
+(code 4008) sans ralentir les autres. Codes de fermeture : 4401 ticket invalide, 4403 compte banni.
+
 ## Production
 
 1. `cp .env.example .env`, mettre `ENV=production` et des secrets forts.

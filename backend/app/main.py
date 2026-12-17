@@ -8,11 +8,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health
+from app.api import auth, health, ws
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.redis import create_redis
 from app.db.session import create_engine, create_session_factory
+from app.realtime.manager import ConnectionManager
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -24,10 +25,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = create_engine(settings)
     app.state.session_factory = create_session_factory(app.state.engine)
     app.state.redis = create_redis(settings)
+    app.state.ws_manager = ConnectionManager(app.state.redis)
+    await app.state.ws_manager.start()
     logger.info("api started", extra={"env": settings.env, "version": settings.app_version})
     try:
         yield
     finally:
+        await app.state.ws_manager.stop()
         await app.state.redis.aclose()
         await app.state.engine.dispose()
         logger.info("api stopped")
@@ -64,3 +68,4 @@ async def request_id_middleware(
 
 app.include_router(health.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
+app.include_router(ws.router)

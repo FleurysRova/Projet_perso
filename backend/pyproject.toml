@@ -38,7 +38,8 @@ select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF", "PT"]
 ignore = ["S104"]  # binding 0.0.0.0 is intended inside containers
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+# Tests poll with short sleeps while waiting for asynchronous effects.
+"tests/**" = ["S101", "S105", "S106", "ASYNC109", "ASYNC110"]
 
 [tool.mypy]
 python_version = "3.13"
