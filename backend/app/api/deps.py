@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.security import InvalidTokenError, decode_access_token
-from app.models import User
+from app.models import User, UserRole
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -62,3 +62,13 @@ async def current_user(
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+async def current_staff(user: CurrentUser) -> User:
+    """Moderators: roles admin and support (§10)."""
+    if user.role not in (UserRole.ADMIN, UserRole.SUPPORT):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="staff_only")
+    return user
+
+
+CurrentStaff = Annotated[User, Depends(current_staff)]

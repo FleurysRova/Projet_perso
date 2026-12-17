@@ -1,7 +1,7 @@
 """All ORM models; importing this package registers every table on Base.metadata."""
 
 from app.db.base import Base
-from app.models.chat import ChatMessage
+from app.models.chat import ChatMessage, ChatReport, Sanction
 from app.models.enums import (
     KycLevel,
     LedgerAccount,
@@ -11,6 +11,8 @@ from app.models.enums import (
     PaymentDirection,
     PaymentStatus,
     PlayerResult,
+    ReportStatus,
+    SanctionType,
     UserRole,
 )
 from app.models.game import GameConfig, Match, MatchPlayer
@@ -23,6 +25,7 @@ __all__ = [
     "PLATFORM_USERNAME",
     "Base",
     "ChatMessage",
+    "ChatReport",
     "GameConfig",
     "KycLevel",
     "LedgerAccount",
@@ -38,6 +41,9 @@ __all__ = [
     "PlayerResult",
     "ReconciliationRun",
     "RefreshToken",
+    "ReportStatus",
+    "Sanction",
+    "SanctionType",
     "User",
     "UserRole",
     "Wallet",

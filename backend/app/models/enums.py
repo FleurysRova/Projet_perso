@@ -79,6 +79,18 @@ class PlayerResult(StrEnum):
     REFUNDED = "REFUNDED"
 
 
+class SanctionType(StrEnum):
+    MUTE = "MUTE"
+    BAN = "BAN"
+    WITHDRAWAL_BLOCK = "WITHDRAWAL_BLOCK"
+
+
+class ReportStatus(StrEnum):
+    OPEN = "OPEN"
+    ACTIONED = "ACTIONED"  # a moderator deleted the message or sanctioned its author
+    DISMISSED = "DISMISSED"
+
+
 def str_enum(enum_cls: type[StrEnum], name: str) -> Enum:
     """VARCHAR column restricted by a named CHECK constraint to the enum's values."""
     return Enum(

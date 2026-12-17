@@ -33,7 +33,9 @@ from starlette.websockets import WebSocket, WebSocketState
 logger = logging.getLogger(__name__)
 
 REDIS_PREFIX = "ws:"
-CONTROL_CHANNEL = f"{REDIS_PREFIX}_control"  # keeps the subscriber alive when idle
+# Orders for every worker (e.g. close a banned user's sockets); also keeps the
+# subscriber alive when no socket is open.
+CONTROL_CHANNEL = f"{REDIS_PREFIX}_control"
 SEND_QUEUE_SIZE = 256
 SEND_TIMEOUT_S = 10.0
 CLOSE_SLOW_CONSUMER = 4008
@@ -171,7 +173,24 @@ class ConnectionManager:
     async def send_to_user(self, user_id: int, data: dict[str, Any]) -> None:
         await self.publish(user_channel(user_id), data)
 
+    async def kick_user(self, user_id: int, code: int) -> None:
+        """Close every socket of ``user_id``, on every worker (ban)."""
+        order = {"op": "kick", "user_id": user_id, "code": code}
+        await self._redis.publish(CONTROL_CHANNEL, json.dumps(order))
+
+    def _control(self, payload: str) -> None:
+        try:
+            order = json.loads(payload)
+            if order.get("op") == "kick":
+                for conn in list(self._channels.get(user_channel(int(order["user_id"])), ())):
+                    conn.close(int(order["code"]))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            logger.warning("invalid control message ignored")
+
     def _deliver(self, redis_channel: str, payload: str) -> None:
+        if redis_channel == CONTROL_CHANNEL:
+            self._control(payload)
+            return
         channel = redis_channel.removeprefix(REDIS_PREFIX)
         for conn in list(self._channels.get(channel, ())):
             conn.send(payload)

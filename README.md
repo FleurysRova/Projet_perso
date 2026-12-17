@@ -122,6 +122,24 @@ Les messages sont enregistrés dans `chat_messages` ; les 50 derniers de chaque 
 `GET /api/chat/history?channel=chat:global` les renvoie, du plus ancien au plus récent ; si Redis a perdu la liste,
 elle est reconstruite depuis PostgreSQL.
 
+### Modération
+
+Les modérateurs sont les comptes de rôle `admin` ou `support`. Les autres comptes reçoivent `403 staff_only`.
+
+| Route | Qui | Effet |
+| --- | --- | --- |
+| `POST /api/chat/messages/{id}/report` `{"reason"}` | tout joueur | signale un message (une fois par joueur, 20 par heure) |
+| `GET /api/moderation/reports?status=OPEN` | modérateur | file des signalements, avec le message et son auteur |
+| `POST /api/moderation/reports/{id}/dismiss` | modérateur | classe le signalement sans suite |
+| `DELETE /api/moderation/messages/{id}` | modérateur | masque le message (gardé en base comme preuve), le retire de l'historique et des chats ouverts (`chat_deleted`) |
+| `POST /api/moderation/users/{id}/mute` `{"minutes","reason"}` | modérateur | interdit d'écrire, 30 jours au plus ; le joueur est prévenu (`muted`) |
+| `POST /api/moderation/users/{id}/unmute` | modérateur | lève le mute |
+| `POST /api/moderation/users/{id}/ban` `{"reason"}` | modérateur | bloque le compte, révoque ses sessions, ferme ses WebSockets sur tous les workers (code 4403) |
+| `POST /api/moderation/users/{id}/unban` | modérateur | lève le ban |
+
+Chaque sanction est inscrite dans `sanctions`, avec son auteur, son motif et sa levée. Supprimer un message, ou sanctionner son
+auteur, clôt ses signalements ouverts. Les comptes staff ne peuvent pas être sanctionnés par ces routes.
+
 ## Production
 
 1. `cp .env.example .env`, mettre `ENV=production` et des secrets forts.

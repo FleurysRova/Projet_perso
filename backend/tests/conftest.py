@@ -121,6 +121,8 @@ async def _reset_data(engine: AsyncEngine) -> None:
         await conn.execute(text("DELETE FROM payment_requests"))
         await conn.execute(text("DELETE FROM reconciliation_runs"))
         await conn.execute(text("DELETE FROM refresh_tokens"))
+        await conn.execute(text("DELETE FROM chat_reports"))
+        await conn.execute(text("DELETE FROM sanctions"))
         await conn.execute(text("DELETE FROM chat_messages"))
         await conn.execute(
             text(
@@ -166,10 +168,15 @@ async def api(engine: AsyncEngine, redis: Redis) -> AsyncIterator[AsyncClient]:
     app.state.engine = engine
     app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
     app.state.redis = redis
+    app.state.ws_manager = manager = ConnectionManager(redis)
+    await manager.start()
     transport = ASGITransport(app=app, client=("203.0.113.7", 4242))
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
-    app.dependency_overrides.clear()
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
+    finally:
+        await manager.stop()
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture
@@ -181,11 +188,8 @@ def sms(monkeypatch: pytest.MonkeyPatch) -> FakeSms:
 
 
 @pytest.fixture
-async def live(api: AsyncClient, redis: Redis) -> AsyncIterator[str]:
-    """A real Uvicorn server on a free port, sharing the test DB and Redis of ``api``."""
-    manager = ConnectionManager(redis)
-    await manager.start()
-    app.state.ws_manager = manager
+async def live(api: AsyncClient) -> AsyncIterator[str]:
+    """A real Uvicorn server on a free port, sharing the DB, Redis and manager of ``api``."""
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="warning")
     )
@@ -196,6 +200,5 @@ async def live(api: AsyncClient, redis: Redis) -> AsyncIterator[str]:
     try:
         yield f"ws://127.0.0.1:{port}"
     finally:
-        await manager.stop()
         server.should_exit = True
         await task
