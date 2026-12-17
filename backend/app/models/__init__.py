@@ -1,0 +1,39 @@
+"""All ORM models; importing this package registers every table on Base.metadata."""
+
+from app.db.base import Base
+from app.models.enums import (
+    KycLevel,
+    LedgerAccount,
+    LedgerEntryType,
+    MatchMode,
+    MatchStatus,
+    PaymentDirection,
+    PaymentStatus,
+    PlayerResult,
+    UserRole,
+)
+from app.models.game import GameConfig, Match, MatchPlayer
+from app.models.user import PLATFORM_USERNAME, User
+from app.models.wallet import CURRENCY, LedgerEntry, PaymentRequest, Wallet
+
+__all__ = [
+    "CURRENCY",
+    "PLATFORM_USERNAME",
+    "Base",
+    "GameConfig",
+    "KycLevel",
+    "LedgerAccount",
+    "LedgerEntry",
+    "LedgerEntryType",
+    "Match",
+    "MatchMode",
+    "MatchPlayer",
+    "MatchStatus",
+    "PaymentDirection",
+    "PaymentRequest",
+    "PaymentStatus",
+    "PlayerResult",
+    "User",
+    "UserRole",
+    "Wallet",
+]

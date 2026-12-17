@@ -25,7 +25,26 @@ x-backend: &backend
   tmpfs: [/tmp]
   security_opt: ["no-new-privileges:true"]
 
+x-after-migrate: &after-migrate
+  postgres:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+  migrate:
+    condition: service_completed_successfully
+
 services:
+  # One-shot job: applies Alembic migrations, then exits. api and worker
+  # start only once it has succeeded.
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [app_net]
+
   nginx:
     build:
       context: .
@@ -46,6 +65,7 @@ services:
 
   api:
     <<: *backend
+    depends_on: *after-migrate
     command:
       - uvicorn
       - app.main:app
@@ -64,6 +84,7 @@ services:
 
   worker:
     <<: *backend
+    depends_on: *after-migrate
     command: ["python", "-m", "app.worker"]
     healthcheck:
       test: ["CMD", "python", "-m", "app.healthcheck", "worker"]

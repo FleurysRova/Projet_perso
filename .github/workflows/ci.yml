@@ -12,6 +12,27 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: pvp
+          POSTGRES_USER: pvp
+          POSTGRES_PASSWORD: ci-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pvp -d pvp"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: pvp
+      POSTGRES_USER: pvp
+      POSTGRES_PASSWORD: ci-password
+      REDIS_PASSWORD: ci-unused
+      JWT_SECRET: ci-secret-that-is-at-least-32-characters-long
+      # Database tests must run in CI, never be skipped.
+      REQUIRE_DB: "1"
     defaults:
       run:
         working-directory: backend
@@ -26,6 +47,8 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Typecheck
         run: uv run mypy app
+      - name: Migrations match the models
+        run: uv run alembic upgrade head && uv run alembic check
       - name: Tests
         run: uv run pytest -q
 

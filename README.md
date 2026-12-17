@@ -39,6 +39,7 @@ make up      # build + démarrage, attend que tous les services soient healthy
 | --- | --- |
 | nginx | HTTPS (prod), upgrade WebSocket, fichiers statiques du frontend, limitation de débit par IP |
 | api | FastAPI asynchrone : REST sous `/api`, WebSocket sous `/ws` |
+| migrate | Tâche ponctuelle : applique les migrations Alembic, puis s'arrête ; api et worker attendent sa réussite |
 | worker | Tâches de fond : timers de jeu, reprise après crash, réconciliation (à partir de l'étape 2) |
 | postgres | PostgreSQL 17 : vérité financière |
 | redis | Redis 7 (AOF) : temps réel, matchmaking, Pub/Sub |
@@ -52,7 +53,9 @@ En dev, PostgreSQL est publié uniquement sur `127.0.0.1`.
 backend/            API FastAPI + worker (Python 3.13, uv)
   app/api/          routes REST
   app/core/         configuration, logs, Redis
-  app/db/           moteur SQLAlchemy async
+  app/db/           moteur SQLAlchemy async, base déclarative
+  app/models/       modèles : users, wallets, ledger_entries, payment_requests, matches…
+  migrations/       migrations Alembic
   app/worker.py     processus de fond
   tests/
 frontend/           SPA React + TypeScript (Vite)
@@ -61,6 +64,15 @@ docker-compose.yml           stack de base
 docker-compose.override.yml  surcharges dev (rechargement à chaud, port PostgreSQL local)
 docker-compose.prod.yml      surcharge production (HTTPS)
 ```
+
+## Base de données
+
+- `make migrate` : applique les migrations sur la base de dev (fait aussi automatiquement par `make up`).
+- `make migration m="ajout table x"` : génère une migration à partir des modifications des modèles. Relire le fichier généré avant de le commiter.
+- Le grand livre (`ledger_entries`) n'accepte que des insertions : un trigger refuse `UPDATE`, `DELETE` et `TRUNCATE`.
+  Chaque écriture porte un `account` (AVAILABLE, LOCKED, BONUS, WITHDRAWAL_HOLD) : un mouvement entre deux soldes
+  (ex. `STAKE_LOCK`) produit deux lignes, ce qui permet de réconcilier chaque solde de chaque wallet avec le grand livre.
+- Le compte système `PLATFORM`, qui reçoit les commissions, est créé par la migration initiale.
 
 ## Production
 
@@ -73,5 +85,5 @@ docker-compose.prod.yml      surcharge production (HTTPS)
 
 - `make lint` : ruff (règles `ASYNC` : aucun appel bloquant dans une fonction `async def`)
 - `make typecheck` : mypy strict et tsc
-- `make test` : pytest
+- `make test` : pytest. Les tests PostgreSQL utilisent la base `<POSTGRES_DB>_test`, recréée à chaque lancement ; ils demandent `make up` (sinon ils sont ignorés, sauf en CI où ils sont obligatoires)
 - La CI GitHub Actions lance ces trois commandes, puis démarre toute la stack et vérifie les healthchecks.

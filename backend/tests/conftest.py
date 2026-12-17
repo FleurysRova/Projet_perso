@@ -1,18 +1,32 @@
+import asyncio
 import os
 from collections.abc import AsyncIterator
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import URL, text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
 
 # Settings are read at import time of app.main: provide test values first.
 os.environ.setdefault("ENV", "test")
-os.environ.setdefault("POSTGRES_DB", "pvp_test")
+os.environ.setdefault("POSTGRES_DB", "pvp")
 os.environ.setdefault("POSTGRES_USER", "pvp")
 os.environ.setdefault("POSTGRES_PASSWORD", "test-password")
 os.environ.setdefault("REDIS_PASSWORD", "test-password")
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters")
 
+from app.core.config import get_settings
 from app.main import app
+
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 @pytest.fixture
@@ -22,3 +36,91 @@ async def client() -> AsyncIterator[AsyncClient]:
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+# --- PostgreSQL ---------------------------------------------------------------
+# Tests that use the `engine` / `session` fixtures run against a dedicated
+# database, <POSTGRES_DB>_test, rebuilt from the Alembic migrations at the
+# start of each test session. Without a reachable PostgreSQL they are
+# skipped, unless REQUIRE_DB=1 (set in CI) turns that into a failure.
+
+
+def _alembic_config(url: URL) -> Config:
+    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
+    cfg.attributes["database_url"] = url
+    cfg.attributes["configure_logger"] = False
+    return cfg
+
+
+async def _recreate_database(admin_url: URL, name: str) -> None:
+    engine = create_async_engine(admin_url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            await conn.execute(text(f'CREATE DATABASE "{name}"'))
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def database_url() -> URL:
+    settings = get_settings()
+    admin_url = settings.database_url.set(database="postgres")
+    test_url = settings.database_url.set(database=f"{settings.postgres_db}_test")
+    try:
+        asyncio.run(_recreate_database(admin_url, str(test_url.database)))
+    except OSError as exc:
+        if os.environ.get("REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"PostgreSQL unreachable ({exc}); start it with `make up`")
+
+    cfg = _alembic_config(test_url)
+    # Round trip: every run also proves the migrations can be rolled back.
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
+    return test_url
+
+
+@pytest.fixture
+async def engine(database_url: URL) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(database_url, pool_size=20, max_overflow=100)
+    await _reset_data(engine)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        yield session
+
+
+async def _reset_data(engine: AsyncEngine) -> None:
+    """Empty every table but keep the PLATFORM account created by the migration.
+
+    The append-only triggers are disabled for the duration of this one
+    transaction: only the test database owner can do that.
+    """
+    async with engine.begin() as conn:
+        await conn.execute(text("ALTER TABLE ledger_entries DISABLE TRIGGER USER"))
+        await conn.execute(text("DELETE FROM ledger_entries"))
+        await conn.execute(text("ALTER TABLE ledger_entries ENABLE TRIGGER USER"))
+        await conn.execute(text("DELETE FROM match_players"))
+        await conn.execute(text("DELETE FROM matches"))
+        await conn.execute(text("DELETE FROM game_configs"))
+        await conn.execute(text("DELETE FROM payment_requests"))
+        await conn.execute(
+            text(
+                "DELETE FROM wallets WHERE user_id IN (SELECT id FROM users WHERE role <> 'system')"
+            )
+        )
+        await conn.execute(text("DELETE FROM users WHERE role <> 'system'"))
+        await conn.execute(
+            text(
+                "UPDATE wallets SET available_balance = 0, locked_balance = 0, "
+                "bonus_balance = 0, withdrawal_hold = 0, version = 0"
+            )
+        )

@@ -20,6 +20,11 @@ services:
     volumes:
       - ./backend/app:/app/app:ro
 
+  migrate:
+    volumes:
+      - ./backend/app:/app/app:ro
+      - ./backend/migrations:/app/migrations:ro
+
   postgres:
     # Docker does not publish ports of containers attached only to an
     # `internal` network: in dev, also attach postgres to `egress`.

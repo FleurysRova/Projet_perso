@@ -22,6 +22,8 @@ RUN groupadd --system app && useradd --system --gid app --home /app app
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /app
+COPY --chown=app:app alembic.ini ./
+COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app app ./app
 USER app
 EXPOSE 8000
