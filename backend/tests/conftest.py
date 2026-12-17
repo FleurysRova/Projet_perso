@@ -84,7 +84,7 @@ def database_url() -> URL:
 
 @pytest.fixture
 async def engine(database_url: URL) -> AsyncIterator[AsyncEngine]:
-    engine = create_async_engine(database_url, pool_size=20, max_overflow=100)
+    engine = create_async_engine(database_url, pool_size=20, max_overflow=30)
     await _reset_data(engine)
     try:
         yield engine
