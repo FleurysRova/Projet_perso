@@ -1,0 +1,28 @@
+# Development overrides – loaded automatically by `docker compose up`.
+# Hot reload for the API, source mounted, PostgreSQL reachable from the host
+# on 127.0.0.1 only (for pgAdmin / psql).
+
+services:
+  api:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --reload
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+    volumes:
+      - ./backend/app:/app/app:ro
+    read_only: false
+
+  worker:
+    volumes:
+      - ./backend/app:/app/app:ro
+
+  postgres:
+    # Docker does not publish ports of containers attached only to an
+    # `internal` network: in dev, also attach postgres to `egress`.
+    networks: [app_net, egress]
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"

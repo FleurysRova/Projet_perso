@@ -1,0 +1,77 @@
+# PvP Ariary
+
+Plateforme de jeux Player vs Player avec mises en Ariary (MGA).
+Spécification : [Cahier des charges v2](docs/cahier-des-charges-v2.md).
+
+## Démarrage rapide
+
+Prérequis : Docker + Docker Compose v2.24 ou plus, `make`, `openssl`.
+
+```bash
+make env     # crée .env avec des secrets aléatoires
+make up      # build + démarrage, attend que tous les services soient healthy
+```
+
+- Application : http://localhost:8088
+- Documentation de l'API (dev uniquement) : http://localhost:8088/api/docs
+- PostgreSQL (dev, pour pgAdmin/psql) : `127.0.0.1:55432`
+
+`make help` liste toutes les commandes (tests, lint, typage, logs…).
+
+## Architecture
+
+```
+                 :8088 (dev) / :80 + :443 (prod)
+                              │
+                         ┌────▼────┐   réseau edge
+                         │  nginx  │   SPA React + reverse proxy
+                         └────┬────┘
+              /api/*  /ws/*   │
+┌─────────────────────────────▼───────────────────────── app_net (interne, sans Internet)
+│   ┌───────┐      ┌────────┐      ┌──────────┐      ┌───────┐
+│   │  api  │      │ worker │      │ postgres │      │ redis │
+│   └───┬───┘      └───┬────┘      └──────────┘      └───────┘
+└───────┼──────────────┼──────────────────────────────────────
+        └──────┬───────┘   réseau egress (sortie Internet : Mobile Money, SMS)
+```
+
+| Service | Rôle |
+| --- | --- |
+| nginx | HTTPS (prod), upgrade WebSocket, fichiers statiques du frontend, limitation de débit par IP |
+| api | FastAPI asynchrone : REST sous `/api`, WebSocket sous `/ws` |
+| worker | Tâches de fond : timers de jeu, reprise après crash, réconciliation (à partir de l'étape 2) |
+| postgres | PostgreSQL 17 : vérité financière |
+| redis | Redis 7 (AOF) : temps réel, matchmaking, Pub/Sub |
+
+PostgreSQL et Redis ne sont jamais exposés publiquement et n'ont pas d'accès Internet.
+En dev, PostgreSQL est publié uniquement sur `127.0.0.1`.
+
+## Arborescence
+
+```
+backend/            API FastAPI + worker (Python 3.13, uv)
+  app/api/          routes REST
+  app/core/         configuration, logs, Redis
+  app/db/           moteur SQLAlchemy async
+  app/worker.py     processus de fond
+  tests/
+frontend/           SPA React + TypeScript (Vite)
+infra/nginx/        image nginx, configurations HTTP (dev) et HTTPS (prod)
+docker-compose.yml           stack de base
+docker-compose.override.yml  surcharges dev (rechargement à chaud, port PostgreSQL local)
+docker-compose.prod.yml      surcharge production (HTTPS)
+```
+
+## Production
+
+1. `cp .env.example .env`, mettre `ENV=production` et des secrets forts.
+   L'API refuse de démarrer si un secret contient encore `change-me`.
+2. Placer les certificats TLS dans `infra/certs/` (`fullchain.pem`, `privkey.pem`).
+3. `make prod-up`
+
+## Qualité
+
+- `make lint` : ruff (règles `ASYNC` : aucun appel bloquant dans une fonction `async def`)
+- `make typecheck` : mypy strict et tsc
+- `make test` : pytest
+- La CI GitHub Actions lance ces trois commandes, puis démarre toute la stack et vérifie les healthchecks.
