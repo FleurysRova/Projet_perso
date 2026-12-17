@@ -3,10 +3,10 @@ COMPOSE := docker compose
 COMPOSE_PROD := docker compose -f docker-compose.yml -f docker-compose.prod.yml
 UV := docker run --rm --user $(shell id -u):$(shell id -g) -e UV_CACHE_DIR=/tmp/uv-cache -e HOME=/tmp -v $(CURDIR)/backend:/app -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim uv
 
-# Tests reach the dev PostgreSQL published on 127.0.0.1 (make up) and use
-# their own database, <POSTGRES_DB>_test. Without it, DB tests are skipped.
+# Tests reach the dev PostgreSQL and Redis published on 127.0.0.1 (make up) and
+# use their own database, <POSTGRES_DB>_test, and Redis DB 15. Without it, DB tests are skipped.
 -include .env
-UV_DB := docker run --rm --user $(shell id -u):$(shell id -g) -e UV_CACHE_DIR=/tmp/uv-cache -e HOME=/tmp -v $(CURDIR)/backend:/app -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv --network host $(if $(wildcard .env),--env-file .env) -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT=$(or $(POSTGRES_HOST_PORT),55432) ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim uv
+UV_DB := docker run --rm --user $(shell id -u):$(shell id -g) -e UV_CACHE_DIR=/tmp/uv-cache -e HOME=/tmp -v $(CURDIR)/backend:/app -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv --network host $(if $(wildcard .env),--env-file .env) -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT=$(or $(POSTGRES_HOST_PORT),55432) -e REDIS_HOST=127.0.0.1 -e REDIS_PORT=$(or $(REDIS_HOST_PORT),56379) ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim uv
 
 .PHONY: help env up down logs ps test lint fmt typecheck lock fe-build prod-up migrate migration reconcile
 

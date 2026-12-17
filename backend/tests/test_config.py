@@ -40,3 +40,8 @@ def test_placeholder_secret_allowed_in_development() -> None:
 def test_cors_origins_parsing() -> None:
     s = Settings(**{**BASE, "cors_origins": "https://a.mg, https://b.mg ,"})
     assert s.cors_origin_list == ["https://a.mg", "https://b.mg"]
+
+
+def test_console_sms_refused_in_production() -> None:
+    with pytest.raises(ValidationError, match="SMS_PROVIDER=console"):
+        Settings(**{**BASE, "env": "production"})

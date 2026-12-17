@@ -14,7 +14,7 @@ from app.models.enums import (
 )
 from app.models.game import GameConfig, Match, MatchPlayer
 from app.models.reconciliation import ReconciliationRun
-from app.models.user import PLATFORM_USERNAME, User
+from app.models.user import PLATFORM_USERNAME, RefreshToken, User
 from app.models.wallet import CURRENCY, LedgerEntry, PaymentRequest, Wallet
 
 __all__ = [
@@ -35,6 +35,7 @@ __all__ = [
     "PaymentStatus",
     "PlayerResult",
     "ReconciliationRun",
+    "RefreshToken",
     "User",
     "UserRole",
     "Wallet",

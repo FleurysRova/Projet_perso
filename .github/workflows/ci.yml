@@ -23,13 +23,22 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U pvp -d pvp"
           --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        # Service containers take no command: the password is set by the step below.
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       POSTGRES_HOST: 127.0.0.1
       POSTGRES_PORT: "5432"
       POSTGRES_DB: pvp
       POSTGRES_USER: pvp
       POSTGRES_PASSWORD: ci-password
-      REDIS_PASSWORD: ci-unused
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ci-password
       JWT_SECRET: ci-secret-that-is-at-least-32-characters-long
       # Database tests must run in CI, never be skipped.
       REQUIRE_DB: "1"
@@ -43,6 +52,8 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - run: uv sync --frozen
+      - name: Set the Redis password
+        run: docker exec ${{ job.services.redis.id }} redis-cli CONFIG SET requirepass ci-password
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
       - name: Typecheck

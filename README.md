@@ -77,6 +77,21 @@ docker-compose.prod.yml      surcharge production (HTTPS)
   que chaque solde de chaque wallet égale la somme de ses lignes au grand livre. Un écart est journalisé en CRITICAL
   et bloque les retraits automatiques jusqu'à la prochaine vérification sans écart. `make reconcile` la lance à la main.
 
+## Comptes et authentification
+
+| Route | Rôle |
+| --- | --- |
+| `POST /api/auth/otp` | Envoie un code SMS à 6 chiffres (5 min, 5 essais, 1 envoi par minute et par numéro) |
+| `POST /api/auth/register` | Crée le compte (niveau KYC N0) : code OTP, pseudo, mot de passe, date de naissance (18 ans ou plus), consentement |
+| `POST /api/auth/login` | Numéro ou pseudo + mot de passe ; 5 essais par 15 min et par compte |
+| `POST /api/auth/refresh` | Échange le refresh token contre une nouvelle paire ; rejouer un ancien token coupe toutes les sessions |
+| `POST /api/auth/logout` | Révoque le refresh token |
+| `GET /api/me` | Profil de l'utilisateur connecté (`Authorization: Bearer <access_token>`) |
+
+Les erreurs renvoient un code stable dans `detail` (`invalid_code`, `underage`, `too_many_attempts`…), traduit par le frontend.
+En dev (`SMS_PROVIDER=console`), le SMS est écrit dans les logs de l'api : `docker compose logs api | grep "votre code"`.
+Ce mode est refusé en production : il faudra brancher un vrai fournisseur SMS avant le lancement.
+
 ## Production
 
 1. `cp .env.example .env`, mettre `ENV=production` et des secrets forts.

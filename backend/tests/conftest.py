@@ -23,7 +23,10 @@ os.environ.setdefault("POSTGRES_PASSWORD", "test-password")
 os.environ.setdefault("REDIS_PASSWORD", "test-password")
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters")
 
+from redis.asyncio import Redis
+
 from app.core.config import get_settings
+from app.core.redis import create_redis
 from app.main import app
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -113,6 +116,7 @@ async def _reset_data(engine: AsyncEngine) -> None:
         await conn.execute(text("DELETE FROM game_configs"))
         await conn.execute(text("DELETE FROM payment_requests"))
         await conn.execute(text("DELETE FROM reconciliation_runs"))
+        await conn.execute(text("DELETE FROM refresh_tokens"))
         await conn.execute(
             text(
                 "DELETE FROM wallets WHERE user_id IN (SELECT id FROM users WHERE role <> 'system')"
@@ -125,3 +129,39 @@ async def _reset_data(engine: AsyncEngine) -> None:
                 "bonus_balance = 0, withdrawal_hold = 0, version = 0"
             )
         )
+
+
+# --- Redis --------------------------------------------------------------------
+# Tests use Redis DB 15, emptied before each test; never the application's DB.
+
+TEST_REDIS_DB = 15
+
+
+@pytest.fixture
+async def redis() -> AsyncIterator[Redis]:
+    settings = get_settings().model_copy(update={"redis_db": TEST_REDIS_DB})
+    client = create_redis(settings)
+    try:
+        await client.ping()
+    except OSError as exc:
+        await client.aclose()
+        if os.environ.get("REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"Redis unreachable ({exc}); start it with `make up`")
+    await client.flushdb()
+    try:
+        yield client
+    finally:
+        await client.aclose()
+
+
+@pytest.fixture
+async def api(engine: AsyncEngine, redis: Redis) -> AsyncIterator[AsyncClient]:
+    """HTTP client on the real app, wired to the test database and test Redis."""
+    app.state.engine = engine
+    app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    app.state.redis = redis
+    transport = ASGITransport(app=app, client=("203.0.113.7", 4242))
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.clear()

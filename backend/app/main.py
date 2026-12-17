@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import health
+from app.api import auth, health
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.redis import create_redis
@@ -63,3 +63,4 @@ async def request_id_middleware(
 
 
 app.include_router(health.router, prefix="/api")
+app.include_router(auth.router, prefix="/api")

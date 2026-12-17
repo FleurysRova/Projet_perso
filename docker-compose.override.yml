@@ -20,6 +20,12 @@ services:
     volumes:
       - ./backend/app:/app/app:ro
 
+  redis:
+    # Same as postgres: reachable from the host on 127.0.0.1 only, for the tests.
+    networks: [app_net, egress]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-56379}:6379"
+
   migrate:
     volumes:
       - ./backend/app:/app/app:ro

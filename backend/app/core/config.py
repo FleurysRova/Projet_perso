@@ -43,6 +43,10 @@ class Settings(BaseSettings):
 
     # Security
     jwt_secret: SecretStr
+    access_token_ttl_s: int = 15 * 60  # §8: JWT d'accès de 15 min
+    refresh_token_ttl_days: int = 30  # §8: refresh token de 30 jours
+    # SMS: "console" writes the OTP code to the logs; refused in production.
+    sms_provider: Literal["console"] = "console"
     cors_origins: str = ""  # comma-separated; empty = same-origin only (behind nginx)
 
     @property
@@ -73,6 +77,8 @@ class Settings(BaseSettings):
                 value = getattr(self, name).get_secret_value().lower()
                 if any(marker in value for marker in _PLACEHOLDER_MARKERS):
                     raise ValueError(f"{name.upper()} still holds a placeholder value")
+            if self.sms_provider == "console":
+                raise ValueError("SMS_PROVIDER=console is for development only")
         return self
 
 
