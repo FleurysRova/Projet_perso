@@ -2,8 +2,11 @@
 
 Will host the jobs that must not live inside an HTTP worker (cahier des
 charges §8): Redis game timers, crash recovery of orphan matches, payment
-reconciliation, daily ledger reconciliation. For now it only proves it can
-reach PostgreSQL and Redis and publishes a heartbeat.
+reconciliation, daily ledger reconciliation.
+
+Running now: the heartbeat (PostgreSQL + Redis reachable) and the daily
+ledger / wallets reconciliation, in its own task so a long check never
+delays the heartbeat.
 """
 
 import asyncio
@@ -19,6 +22,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.redis import create_redis
 from app.db.session import create_engine
+from app.finance import reconciliation
 
 HEARTBEAT_FILE = Path("/tmp/worker.heartbeat")  # noqa: S108  # tmpfs inside the container
 HEARTBEAT_INTERVAL_S = 5
@@ -40,6 +44,10 @@ async def run() -> None:
         loop.add_signal_handler(sig, stop.set)
 
     logger.info("worker started", extra={"worker_id": worker_id})
+    reconciliation_task = asyncio.create_task(
+        reconciliation.scheduler_loop(engine, settings.reconciliation_hour_utc, stop),
+        name="reconciliation",
+    )
     try:
         while not stop.is_set():
             try:
@@ -57,6 +65,8 @@ async def run() -> None:
             except TimeoutError:
                 pass
     finally:
+        stop.set()
+        await reconciliation_task
         await redis.aclose()
         await engine.dispose()
         logger.info("worker stopped", extra={"worker_id": worker_id})

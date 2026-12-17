@@ -8,7 +8,7 @@ UV := docker run --rm --user $(shell id -u):$(shell id -g) -e UV_CACHE_DIR=/tmp/
 -include .env
 UV_DB := docker run --rm --user $(shell id -u):$(shell id -g) -e UV_CACHE_DIR=/tmp/uv-cache -e HOME=/tmp -v $(CURDIR)/backend:/app -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv --network host $(if $(wildcard .env),--env-file .env) -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT=$(or $(POSTGRES_HOST_PORT),55432) ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim uv
 
-.PHONY: help env up down logs ps test lint fmt typecheck lock fe-build prod-up migrate migration
+.PHONY: help env up down logs ps test lint fmt typecheck lock fe-build prod-up migrate migration reconcile
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -59,3 +59,6 @@ migrate: ## Apply Alembic migrations to the dev database
 
 migration: ## New Alembic migration from model changes: make migration m="message"
 	$(UV_DB) run alembic revision --autogenerate -m "$(m)"
+
+reconcile: ## Run the ledger / wallets reconciliation now (exit code 1 on mismatch)
+	$(COMPOSE) exec worker python -m app.finance.reconciliation

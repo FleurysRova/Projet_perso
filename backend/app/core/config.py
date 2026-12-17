@@ -7,7 +7,7 @@ refuses obvious placeholder values when ENV=production.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
     redis_password: SecretStr
+
+    # Finance
+    # Hour (UTC) of the daily ledger / wallets reconciliation; 0 = 03:00 in Madagascar.
+    reconciliation_hour_utc: int = Field(default=0, ge=0, le=23)
 
     # Security
     jwt_secret: SecretStr

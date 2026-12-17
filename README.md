@@ -40,7 +40,7 @@ make up      # build + démarrage, attend que tous les services soient healthy
 | nginx | HTTPS (prod), upgrade WebSocket, fichiers statiques du frontend, limitation de débit par IP |
 | api | FastAPI asynchrone : REST sous `/api`, WebSocket sous `/ws` |
 | migrate | Tâche ponctuelle : applique les migrations Alembic, puis s'arrête ; api et worker attendent sa réussite |
-| worker | Tâches de fond : timers de jeu, reprise après crash, réconciliation (à partir de l'étape 2) |
+| worker | Tâches de fond : réconciliation quotidienne ; plus tard timers de jeu, reprise après crash, paiements |
 | postgres | PostgreSQL 17 : vérité financière |
 | redis | Redis 7 (AOF) : temps réel, matchmaking, Pub/Sub |
 
@@ -73,6 +73,9 @@ docker-compose.prod.yml      surcharge production (HTTPS)
   Chaque écriture porte un `account` (AVAILABLE, LOCKED, BONUS, WITHDRAWAL_HOLD) : un mouvement entre deux soldes
   (ex. `STAKE_LOCK`) produit deux lignes, ce qui permet de réconcilier chaque solde de chaque wallet avec le grand livre.
 - Le compte système `PLATFORM`, qui reçoit les commissions, est créé par la migration initiale.
+- Réconciliation : chaque jour à `RECONCILIATION_HOUR_UTC` (défaut 0, soit 03:00 à Madagascar), le worker vérifie
+  que chaque solde de chaque wallet égale la somme de ses lignes au grand livre. Un écart est journalisé en CRITICAL
+  et bloque les retraits automatiques jusqu'à la prochaine vérification sans écart. `make reconcile` la lance à la main.
 
 ## Production
 

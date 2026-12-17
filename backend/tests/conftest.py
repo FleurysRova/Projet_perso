@@ -112,6 +112,7 @@ async def _reset_data(engine: AsyncEngine) -> None:
         await conn.execute(text("DELETE FROM matches"))
         await conn.execute(text("DELETE FROM game_configs"))
         await conn.execute(text("DELETE FROM payment_requests"))
+        await conn.execute(text("DELETE FROM reconciliation_runs"))
         await conn.execute(
             text(
                 "DELETE FROM wallets WHERE user_id IN (SELECT id FROM users WHERE role <> 'system')"
